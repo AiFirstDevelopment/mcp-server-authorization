@@ -55,11 +55,18 @@ function build(caller: Caller, invoices: Invoices, fetchImpl: Fetch): McpServer 
     } catch {
       return release('The refund could not be authorized.')
     }
-    const response = await fetchImpl(`${PAYMENTS}/refunds`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${paymentsToken}` },
-      body: JSON.stringify({ invoice: found.id }),
-    })
+    let response: Response
+    try {
+      response = await fetchImpl(`${PAYMENTS}/refunds`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${paymentsToken}` },
+        body: JSON.stringify({ invoice: found.id }),
+      })
+    } catch {
+      // The request may have reached the payments API before failing, so the invoice stays claimed: a retry
+      // must not refund twice. A person checks it.
+      return failed('The refund may not have gone through. Check the invoice before trying again.')
+    }
     if (!response.ok) return release(`The refund was refused: ${response.status}.`)
 
     return { content: [{ type: 'text' as const, text: `Refunded ${found.id}.` }] }
