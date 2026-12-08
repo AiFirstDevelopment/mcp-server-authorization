@@ -1,0 +1,23 @@
+{
+  "name": "mcp-server-authorization",
+  "version": "1.0.0",
+  "private": true,
+  "description": "What an MCP server checks on every request after sign-in: audience, tenant, scope, token exchange and revocation, in TypeScript with tests.",
+  "type": "module",
+  "license": "MIT",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "build": "tsc -p .",
+    "test": "tsc -p . && node --test --test-reporter=spec out/test/example.test.js"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/server": "2.4.0",
+    "jose": "6.2.18",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "2.4.0",
+    "@types/node": "26.4.0",
+    "typescript": "5.8.3"
+  }
+}
