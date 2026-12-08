@@ -15,6 +15,7 @@ const { privateKey, publicKey } = await generateKeyPair('RS256')
 const jwk = { ...(await exportJWK(publicKey)), kid: 'key-1', alg: 'RS256' }
 const keys = createLocalJWKSet({ keys: [jwk] })
 const revoked = new Set<string>()
+let providerDown = false
 let lastExchange: Record<string, unknown> | null = null
 let lastIssued = ''
 
@@ -27,6 +28,7 @@ const alice = (scope: string) => issue({ sub: 'user-alice', org_id: 'org-acme', 
 
 /** The fake provider's token endpoint (token exchange only) and introspection endpoint. */
 async function provider(request: Request): Promise<Response> {
+  if (providerDown) return new Response('unavailable', { status: 503 })
   const form = new URLSearchParams(await request.text())
   if (request.headers.get('Authorization') !== `Basic ${btoa('mcp-billing:test-secret')}`) return Response.json({ error: 'invalid_client' }, { status: 401 })
   const subject = form.get('subject_token') ?? form.get('token') ?? ''
@@ -151,4 +153,34 @@ test('check 5: after the grant is revoked, an unexpired token cannot refund', as
   const refused = await mine.callTool({ name: 'refund_invoice', arguments: { invoice: 'inv-2' } })
   assert.equal(text(refused), 'Your sign-in was revoked. Connect the app again.')
   assert.equal(invoices.get('org-acme', 'inv-2')?.refunded, false)
+})
+
+test('check 5: when the provider cannot answer introspection, the refund is refused without claiming a revocation', async () => {
+  const { mcp, invoices } = world()
+  const mine = await client(mcp, await alice('invoices:read invoices:refund'))
+  providerDown = true
+  try {
+    const refused = await mine.callTool({ name: 'refund_invoice', arguments: { invoice: 'inv-1' } })
+    assert.equal(text(refused), 'Could not confirm your sign-in. Try again.')
+  } finally {
+    providerDown = false
+  }
+  assert.equal(invoices.get('org-acme', 'inv-1')?.refunded, false)
+})
+
+test('two refunds of the same invoice at once: one goes through, the other is refused', async () => {
+  const { mcp, audit } = world()
+  const mine = await client(mcp, await alice('invoices:read invoices:refund'))
+  const results = await Promise.all([1, 2].map(() => mine.callTool({ name: 'refund_invoice', arguments: { invoice: 'inv-1' } })))
+  assert.deepEqual(results.map(text).sort(), ['Refunded inv-1.', 'inv-1 is already refunded.'])
+  assert.equal(audit.length, 1)
+})
+
+test('check 1: the Bearer scheme is matched whatever its case', async () => {
+  const { mcp } = world()
+  const response = await mcp(new Request(SERVER, {
+    method: 'POST', body: JSON.stringify(call('list_invoices', {})),
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', Authorization: `bearer ${await alice('invoices:read')}` },
+  }))
+  assert.equal(response.status, 200)
 })

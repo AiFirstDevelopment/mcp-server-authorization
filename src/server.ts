@@ -34,31 +34,34 @@ function build(caller: Caller, invoices: Invoices, fetchImpl: Fetch): McpServer 
     const found = invoices.get(caller.orgId, invoice)
     if (found === undefined) return failed(`No invoice ${invoice} in your company.`)
     if (found.refunded) return failed(`${found.id} is already refunded.`)
+    // Claimed before the first await, so a second call for the same invoice already in flight is refused;
+    // every failure below releases it.
+    found.refunded = true
+    const release = (text: string) => { found.refunded = false; return failed(text) }
 
     // Check 5: money moves, so ask the provider whether the token is still active, not just unexpired.
     let active: boolean
     try {
       active = await isActive(caller.token, fetchImpl)
     } catch {
-      return failed('Could not confirm your sign-in. Try again.')
+      return release('Could not confirm your sign-in. Try again.')
     }
-    if (!active) return failed('Your sign-in was revoked. Connect the app again.')
+    if (!active) return release('Your sign-in was revoked. Connect the app again.')
 
     // Check 4: a token for the payments API, for this same user, then the call with it.
     let paymentsToken: string
     try {
       paymentsToken = await exchangeToken(caller.token, PAYMENTS, PAYMENTS_REFUND, fetchImpl)
     } catch {
-      return failed('The refund could not be authorized.')
+      return release('The refund could not be authorized.')
     }
     const response = await fetchImpl(`${PAYMENTS}/refunds`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${paymentsToken}` },
       body: JSON.stringify({ invoice: found.id }),
     })
-    if (!response.ok) return failed(`The refund was refused: ${response.status}.`)
+    if (!response.ok) return release(`The refund was refused: ${response.status}.`)
 
-    found.refunded = true
     return { content: [{ type: 'text' as const, text: `Refunded ${found.id}.` }] }
   })
 

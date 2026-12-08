@@ -10,7 +10,7 @@ export interface AuditLine { user: string; org: string; via: string; invoice: st
  */
 export function paymentsApi(keys: JWTVerifyGetKey, invoiceOrg: (invoice: string) => string | undefined, audit: AuditLine[]) {
   return async (request: Request): Promise<Response> => {
-    const token = (request.headers.get('Authorization') ?? '').replace(/^Bearer /, '')
+    const token = (request.headers.get('Authorization') ?? '').replace(/^Bearer /i, '')
 
     let claims
     try {
